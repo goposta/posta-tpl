@@ -39,6 +39,8 @@ type TemplateChange struct {
 	ActivateDraft int
 	Notes         []string
 	Reason        string
+	// expectHash guards activation: the active version's hash this change was planned against.
+	expectHash string
 }
 
 type Plan struct {
@@ -157,6 +159,7 @@ func (c *Client) Plan(ctx context.Context, proj *Project, opts PlanOptions) (*Pl
 		}
 		ch := diffTemplate(t, exp)
 		ch.Server = &srv
+		ch.expectHash = expectedActiveHash(srv)
 		if ch.Action == ActBlocked && opts.Force {
 			ch.Action = ActUpdate
 		}
@@ -189,6 +192,17 @@ func sameAsActive(t *LocalTemplate, srv Template) bool {
 	}
 	// Template-level only: when both are empty, pushing {} again would change nothing.
 	return sameJSON(srv.SampleData, t.SampleData)
+}
+
+// expectedActiveHash is empty, meaning no guard, when a server that has an active version reports no hash.
+func expectedActiveHash(srv Template) string {
+	switch {
+	case srv.ActiveVersionID == nil:
+		return "none"
+	case strings.HasPrefix(srv.ActiveContentHash, contentHashPrefix):
+		return srv.ActiveContentHash
+	}
+	return ""
 }
 
 // diffTemplate compares a folder with the template's active version on the server.

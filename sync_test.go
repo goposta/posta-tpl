@@ -41,8 +41,12 @@ func TestContentHashMatchesSpecVector(t *testing.T) {
 type fakePosta struct {
 	list    Template
 	builder bool
-	exports atomic.Int32
-	writes  atomic.Int32
+	// conflicts is how many activations to refuse with 409 before accepting one.
+	conflicts atomic.Int32
+	exports   atomic.Int32
+	writes    atomic.Int32
+	deletes   atomic.Int32
+	expected  []string
 }
 
 func (f *fakePosta) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,9 +55,22 @@ func (f *fakePosta) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data, "pageable": map[string]int{"total_pages": 1}})
 	}
 	switch {
+	case strings.Contains(path, "/activate/"):
+		f.writes.Add(1)
+		f.expected = append(f.expected, r.URL.Query().Get("expected_active_hash"))
+		if f.conflicts.Load() > 0 {
+			f.conflicts.Add(-1)
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": map[string]string{"message": "the active version changed"}})
+			return
+		}
+		reply(map[string]any{"id": 7})
+	case r.Method == http.MethodDelete:
+		f.deletes.Add(1)
+		reply(map[string]any{})
 	case r.Method != http.MethodGet:
 		f.writes.Add(1)
-		reply(map[string]any{"id": 99})
+		reply(map[string]any{"id": 99, "version": 2})
 	case path == "/stylesheets":
 		reply([]StyleSheet{{ID: 1, Name: "brand", CSS: "p{}"}})
 	case path == "/templates":
@@ -161,5 +178,38 @@ func TestLoadProjectFS(t *testing.T) {
 	}
 	if got := w.ContentHash(); got != docVector {
 		t.Fatalf("hash = %s, want %s", got, docVector)
+	}
+}
+
+func TestSyncRetriesAfterActivationConflict(t *testing.T) {
+	f, c := newFake(t, Template{ID: 7, Name: "welcome", DisplayName: "welcome", DefaultLanguage: "en", SampleData: "{}", ActiveVersionID: new(uint), ActiveContentHash: docVector})
+	f.conflicts.Store(1)
+	local := vectorTemplate()
+	local.Localizations["fr"].Text = "Bonjour"
+	if _, err := c.Sync(context.Background(), project(local), SyncOptions{}); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if len(f.expected) != 2 || f.expected[0] != docVector || f.expected[1] != docVector {
+		t.Fatalf("expected_active_hash sent: %q", f.expected)
+	}
+	if f.deletes.Load() != 1 {
+		t.Fatalf("deletes = %d, want the refused version removed", f.deletes.Load())
+	}
+}
+
+func TestPushReportsConflict(t *testing.T) {
+	f, c := newFake(t, Template{ID: 7, Name: "welcome", DisplayName: "welcome", DefaultLanguage: "en", SampleData: "{}"})
+	f.conflicts.Store(1)
+	local := vectorTemplate()
+	local.Localizations["fr"].Text = "Bonjour"
+	plan, err := c.Plan(context.Background(), project(local), PlanOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Push(context.Background(), plan, PushOptions{}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v, want ErrConflict", err)
+	}
+	if len(f.expected) != 1 || f.expected[0] != "none" {
+		t.Fatalf("expected_active_hash sent: %q", f.expected)
 	}
 }
