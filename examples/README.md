@@ -1,6 +1,6 @@
 # Example templates
 
-A complete `posta-tpl` folder: three templates and one shared stylesheet.
+A complete `postatpl` folder: three templates and one shared stylesheet.
 
 | Folder | Shows |
 |---|---|
@@ -14,9 +14,9 @@ Try it against your workspace:
 ```sh
 cp -r examples my-templates && cd my-templates
 export POSTA_API_KEY=...        # a workspace API key with write scope
-posta-tpl validate
-posta-tpl plan                  # three templates and one stylesheet to create
-posta-tpl push
+postatpl validate
+postatpl plan                  # three templates and one stylesheet to create
+postatpl push
 ```
 
 The names don't clash with the templates Posta seeds into new workspaces, so pushing them adds templates and changes nothing else.

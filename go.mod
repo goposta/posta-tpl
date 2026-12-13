@@ -1,4 +1,4 @@
-module github.com/goposta/posta-tpl
+module github.com/goposta/postatpl
 
 go 1.27.4
 

@@ -1,5 +1,5 @@
 bin/
 .env
 .DS_Store
-/posta-tpl
+/postatpl
 dist/

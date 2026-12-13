@@ -133,7 +133,7 @@ func (e *TemplateExport) EffectiveSampleData() string {
 
 // NewClient connects to p.URL with p.APIKey; set p.Workspace only for an API key not bound to one workspace.
 func NewClient(p Profile, options ...Option) *Client {
-	cfg := clientConfig{userAgent: "posta-tpl", timeout: 30 * time.Second}
+	cfg := clientConfig{userAgent: "postatpl", timeout: 30 * time.Second}
 	for _, o := range options {
 		o(&cfg)
 	}

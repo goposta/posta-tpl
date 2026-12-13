@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command posta-tpl keeps Posta email templates in a folder and syncs them with a Posta workspace.
+// Command postatpl keeps Posta email templates in a folder and syncs them with a Posta workspace.
 package main
 
 import (
@@ -12,15 +12,15 @@ import (
 	"os/signal"
 	"path/filepath"
 
-	postatpl "github.com/goposta/posta-tpl"
+	"github.com/goposta/postatpl"
 )
 
 var version = "dev"
 
-const usage = `posta-tpl keeps Posta email templates in a folder and syncs them with a workspace.
+const usage = `postatpl keeps Posta email templates in a folder and syncs them with a workspace.
 
 Usage:
-  posta-tpl <command> [flags] [template...]
+  postatpl <command> [flags] [template...]
 
 Commands:
   init       create posta.yaml
@@ -39,7 +39,7 @@ Environment:
   POSTA_URL            server URL, overrides the profile
   POSTA_WORKSPACE_ID   workspace ID, overrides the profile
 
-Run "posta-tpl <command> -h" for a command's flags.
+Run "postatpl <command> -h" for a command's flags.
 `
 
 type common struct {
@@ -79,7 +79,7 @@ func run(args []string) error {
 
 	switch cmd {
 	case "version":
-		fmt.Println("posta-tpl", version)
+		fmt.Println("postatpl", version)
 		return nil
 	case "init":
 		url := fs.String("url", "http://localhost:9000", "Posta server URL")
@@ -150,7 +150,7 @@ func run(args []string) error {
 		}
 		return api.Pull(ctx, c.dir, postatpl.PullOptions{Names: names, Force: *force, Output: os.Stdout})
 	default:
-		return fmt.Errorf("unknown command %q; run posta-tpl --help", cmd)
+		return fmt.Errorf("unknown command %q; run postatpl --help", cmd)
 	}
 }
 
@@ -182,7 +182,7 @@ func connect(c common) (*postatpl.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return postatpl.NewClient(p, postatpl.WithUserAgent("posta-tpl/"+version)), nil
+	return postatpl.NewClient(p, postatpl.WithUserAgent("postatpl/"+version)), nil
 }
 
 func initProject(dir, url, workspace string) error {
@@ -206,6 +206,6 @@ profiles:
 	if err := os.WriteFile(cfgPath, []byte(cfg), 0o644); err != nil {
 		return err
 	}
-	fmt.Printf("created %s\nnext: export POSTA_API_KEY=..., then posta-tpl pull to fetch the workspace's templates\n", cfgPath)
+	fmt.Printf("created %s\nnext: export POSTA_API_KEY=..., then postatpl pull to fetch the workspace's templates\n", cfgPath)
 	return nil
 }

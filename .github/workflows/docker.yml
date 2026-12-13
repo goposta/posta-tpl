@@ -56,7 +56,7 @@ jobs:
             VERSION=${{ env.VERSION }}
             COMMIT=${{ github.sha }}
           tags: |
-            goposta/posta-tpl:${{ env.VERSION }}
-            goposta/posta-tpl:${{ env.CHANNEL_TAG }}
+            goposta/postatpl:${{ env.VERSION }}
+            goposta/postatpl:${{ env.CHANNEL_TAG }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
