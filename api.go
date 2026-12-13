@@ -254,8 +254,13 @@ func (a *Client) createLocalization(templateID, versionID uint, l ExportLocaliza
 	return a.send(a.c.Post(fmt.Sprintf("/templates/%d/versions/%d/localizations", templateID, versionID)).JSONBody(l))
 }
 
-func (a *Client) activateVersion(templateID, versionID uint) error {
-	return a.send(a.c.Post(fmt.Sprintf("/templates/%d/activate/%d", templateID, versionID)))
+// activateVersion sends expectedHash, when known, so the server refuses with 409 if another writer got there first.
+func (a *Client) activateVersion(templateID, versionID uint, expectedHash string) error {
+	rb := a.c.Post(fmt.Sprintf("/templates/%d/activate/%d", templateID, versionID))
+	if expectedHash != "" {
+		rb = rb.QueryParam("expected_active_hash", expectedHash)
+	}
+	return a.send(rb)
 }
 
 func (a *Client) createStyleSheet(name, css string) (*StyleSheet, error) {
@@ -301,6 +306,8 @@ func apiError(err error) error {
 		msg = http.StatusText(he.StatusCode)
 	}
 	switch he.StatusCode {
+	case http.StatusConflict:
+		return fmt.Errorf("%w: %s %s: %s", ErrConflict, he.Method, he.URL, msg)
 	case http.StatusUnauthorized:
 		msg += " (check the API key)"
 	case http.StatusForbidden:

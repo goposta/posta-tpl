@@ -88,6 +88,9 @@ are reserved folder names.
 - On a server that reports content hashes, a template whose folder matches its active version
   is settled from the template list alone, without downloading it. An unchanged plan then costs
   two requests however many templates there are. Older servers get the full comparison.
+- A new version is activated only if the template's active version is still the one the plan
+  compared against. If another push got there first, the server refuses with `409 Conflict`,
+  and push deletes the version it built and reports the conflict. Run it again to re-plan.
 
 ## Commands
 
@@ -170,6 +173,9 @@ if _, err := client.Sync(ctx, proj, postatpl.SyncOptions{Output: os.Stderr}); er
 	return err // errors.Is(err, postatpl.ErrBlocked): the rest was still pushed
 }
 ```
+
+Several replicas can call `Sync` at the same time. When one replica's push conflicts with
+another's, `Sync` plans again and retries, so each change creates one version, not one per replica.
 
 - `PlanOptions` takes `Names` (limit to some templates), `Force` and `Draft`, like the CLI flags.
 - `PushOptions.Output` and `PullOptions.Output` take an `io.Writer` for the CLI's progress lines;

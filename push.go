@@ -92,7 +92,7 @@ func applyTemplateUpdate(api *Client, ch TemplateChange, sheetIDs map[string]uin
 		}
 	}
 	if ch.ActivateDraft > 0 && !opts.Draft {
-		return activateDraft(api, id, ch.ActivateDraft)
+		return activateDraft(api, id, ch.ActivateDraft, ch.expectHash)
 	}
 	if !ch.NewVersion {
 		return nil
@@ -120,7 +120,13 @@ func applyTemplateUpdate(api *Client, ch TemplateChange, sheetIDs map[string]uin
 	if opts.Draft {
 		return nil
 	}
-	return api.activateVersion(id, v.ID)
+	err = api.activateVersion(id, v.ID, ch.expectHash)
+	if errors.Is(err, ErrConflict) {
+		if derr := api.deleteVersion(id, v.ID); derr != nil {
+			return fmt.Errorf("%w (and version %d could not be removed: %v)", err, v.Version, derr)
+		}
+	}
+	return err
 }
 
 func exportLocalizations(t *LocalTemplate) []ExportLocalization {
@@ -137,14 +143,14 @@ func exportLocalizations(t *LocalTemplate) []ExportLocalization {
 	return out
 }
 
-func activateDraft(api *Client, templateID uint, number int) error {
+func activateDraft(api *Client, templateID uint, number int, expectHash string) error {
 	versions, err := api.listVersions(templateID)
 	if err != nil {
 		return err
 	}
 	for _, v := range versions {
 		if v.Version == number {
-			return api.activateVersion(templateID, v.ID)
+			return api.activateVersion(templateID, v.ID, expectHash)
 		}
 	}
 	return fmt.Errorf("draft v%d is gone from the server; run push again", number)
