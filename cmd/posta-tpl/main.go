@@ -4,11 +4,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+
+	postatpl "github.com/goposta/posta-tpl"
 )
 
 var version = "dev"
@@ -64,6 +68,8 @@ func run(args []string) error {
 		return nil
 	}
 	cmd, args := args[0], args[1:]
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	var c common
 	fs.StringVar(&c.dir, "C", ".", "template folder")
@@ -86,7 +92,7 @@ func run(args []string) error {
 		if _, err := parse(fs, args); err != nil {
 			return err
 		}
-		proj, err := loadProject(c.dir)
+		proj, err := postatpl.LoadProject(c.dir)
 		if err != nil {
 			return err
 		}
@@ -100,7 +106,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		proj, err := loadProject(c.dir)
+		proj, err := postatpl.LoadProject(c.dir)
 		if err != nil {
 			return err
 		}
@@ -108,11 +114,11 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		plan, err := buildPlan(api, proj, planOptions{Names: names, Force: *force, Draft: *draft})
+		plan, err := api.Plan(ctx, proj, postatpl.PlanOptions{Names: names, Force: *force, Draft: *draft})
 		if err != nil {
 			return err
 		}
-		printPlan(os.Stdout, plan)
+		plan.Print(os.Stdout)
 		if cmd == "plan" {
 			if *exit && (plan.Changes() > 0 || plan.Blocked() > 0) {
 				return exitCode(2)
@@ -121,7 +127,7 @@ func run(args []string) error {
 		}
 		if plan.Changes() > 0 {
 			fmt.Println()
-			if err := applyPlan(os.Stdout, api, plan, pushOptions{Draft: *draft}); err != nil {
+			if err := api.Push(ctx, plan, postatpl.PushOptions{Draft: *draft, Output: os.Stdout}); err != nil {
 				return err
 			}
 		}
@@ -142,7 +148,7 @@ func run(args []string) error {
 		if err := os.MkdirAll(c.dir, 0o755); err != nil {
 			return err
 		}
-		return pull(os.Stdout, api, c.dir, pullOptions{Names: names, Force: *force})
+		return api.Pull(ctx, c.dir, postatpl.PullOptions{Names: names, Force: *force, Output: os.Stdout})
 	default:
 		return fmt.Errorf("unknown command %q; run posta-tpl --help", cmd)
 	}
@@ -167,20 +173,20 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-func connect(c common) (*API, error) {
-	cfg, err := loadConfig(c.dir)
+func connect(c common) (*postatpl.Client, error) {
+	cfg, err := postatpl.LoadConfig(c.dir)
 	if err != nil {
 		return nil, err
 	}
-	p, err := resolveProfile(cfg, c.profile)
+	p, err := cfg.Profile(c.profile)
 	if err != nil {
 		return nil, err
 	}
-	return NewAPI(p, "posta-tpl/"+version), nil
+	return postatpl.NewClient(p, postatpl.WithUserAgent("posta-tpl/"+version)), nil
 }
 
 func initProject(dir, url, workspace string) error {
-	cfgPath := filepath.Join(dir, configFile)
+	cfgPath := filepath.Join(dir, postatpl.ConfigFile)
 	if _, err := os.Stat(cfgPath); err == nil {
 		return fmt.Errorf("%s already exists", cfgPath)
 	}

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,14 +11,23 @@ import (
 	"path/filepath"
 )
 
-type pullOptions struct {
+type PullOptions struct {
+	// Names limits the pull to these templates; empty means all.
 	Names []string
+	// Force overwrites local folders and stylesheets that differ from the server.
 	Force bool
+	// Output receives one line per template; nil discards them.
+	Output io.Writer
 }
 
-// pull writes server templates into dir, refusing to overwrite a folder with local edits unless forced.
-func pull(w io.Writer, api *API, dir string, opts pullOptions) error {
-	remote, err := api.ListTemplates()
+// Pull writes server templates into dir, refusing to overwrite a folder with local edits unless forced.
+func (c *Client) Pull(ctx context.Context, dir string, opts PullOptions) error {
+	api := c.withContext(ctx)
+	w := opts.Output
+	if w == nil {
+		w = io.Discard
+	}
+	remote, err := api.listTemplates()
 	if err != nil {
 		return err
 	}
@@ -40,7 +50,7 @@ func pull(w io.Writer, api *API, dir string, opts pullOptions) error {
 			errs = append(errs, fmt.Errorf("%s: not on the server", name))
 			continue
 		}
-		e, err := api.ExportTemplate(srv.ID)
+		e, err := api.exportTemplate(srv.ID)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 			continue
@@ -50,7 +60,7 @@ func pull(w io.Writer, api *API, dir string, opts pullOptions) error {
 		}
 		tdir := filepath.Join(dir, name)
 		if _, err := os.Stat(tdir); err == nil && !opts.Force {
-			local, lerrs := loadTemplate(tdir)
+			local, lerrs := loadTemplate(os.DirFS(dir), name)
 			if len(lerrs) > 0 {
 				fmt.Fprintf(w, "! %-28s skipped: local folder has problems (%v); use --force to overwrite\n", name, errors.Join(lerrs...))
 				continue

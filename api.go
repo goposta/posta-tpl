@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jkaninda/okapi/client"
@@ -16,10 +17,25 @@ import (
 
 const workspaceHeader = "X-Posta-Workspace-Id"
 
-type API struct {
+// Client talks to one Posta workspace; it is safe for concurrent use.
+type Client struct {
 	c   *client.Client
 	ctx context.Context
 }
+
+type clientConfig struct {
+	userAgent  string
+	timeout    time.Duration
+	httpClient *http.Client
+}
+
+type Option func(*clientConfig)
+
+func WithUserAgent(ua string) Option { return func(c *clientConfig) { c.userAgent = ua } }
+
+func WithTimeout(d time.Duration) Option { return func(c *clientConfig) { c.timeout = d } }
+
+func WithHTTPClient(h *http.Client) Option { return func(c *clientConfig) { c.httpClient = h } }
 
 type envelope[T any] struct {
 	Success bool `json:"success"`
@@ -41,6 +57,8 @@ type Template struct {
 	DefaultLanguage string `json:"default_language"`
 	SampleData      string `json:"sample_data"`
 	ActiveVersionID *uint  `json:"active_version_id,omitempty"`
+	// ActiveContentHash is empty on servers that predate content hashes.
+	ActiveContentHash string `json:"active_content_hash,omitempty"`
 }
 
 type StyleSheet struct {
@@ -73,6 +91,7 @@ type ExportVersion struct {
 	Version       int                  `json:"version"`
 	SampleData    string               `json:"sample_data"`
 	IsActive      bool                 `json:"is_active"`
+	ContentHash   string               `json:"content_hash,omitempty"`
 	StyleSheet    *ExportStyleSheet    `json:"stylesheet,omitempty"`
 	Localizations []ExportLocalization `json:"localizations"`
 }
@@ -112,32 +131,60 @@ func (e *TemplateExport) EffectiveSampleData() string {
 	return e.SampleData
 }
 
-func NewAPI(p Profile, userAgent string) *API {
+// NewClient connects to p.URL with p.APIKey; set p.Workspace only for an API key not bound to one workspace.
+func NewClient(p Profile, options ...Option) *Client {
+	cfg := clientConfig{userAgent: "posta-tpl", timeout: 30 * time.Second}
+	for _, o := range options {
+		o(&cfg)
+	}
 	opts := []client.Option{
 		client.WithBearerToken(p.APIKey),
-		client.WithUserAgent(userAgent),
-		client.WithTimeout(30 * time.Second),
+		client.WithUserAgent(cfg.userAgent),
+		client.WithTimeout(cfg.timeout),
 		// Only idempotent requests are retried by default, so a POST is never sent twice.
 		client.WithRetry(client.RetryPolicy{MaxAttempts: 3, BaseDelay: 500 * time.Millisecond, MaxDelay: 4 * time.Second}),
+	}
+	if cfg.httpClient != nil {
+		opts = append(opts, client.WithHTTPClient(cfg.httpClient))
 	}
 	if p.Workspace != "" {
 		opts = append(opts, client.WithHeader(workspaceHeader, p.Workspace))
 	}
-	return &API{
-		c:   client.New(p.URL+"/api/v1/workspaces/current", opts...),
+	return &Client{
+		c:   client.New(strings.TrimRight(p.URL, "/")+"/api/v1/workspaces/current", opts...),
 		ctx: context.Background(),
 	}
 }
 
-func (a *API) ListTemplates() ([]Template, error) {
+// withContext returns a copy whose requests use ctx, so one Client serves concurrent calls.
+func (a *Client) withContext(ctx context.Context) *Client {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	cp := *a
+	cp.ctx = ctx
+	return &cp
+}
+
+// ListTemplates returns every template in the workspace.
+func (a *Client) ListTemplates(ctx context.Context) ([]Template, error) {
+	return a.withContext(ctx).listTemplates()
+}
+
+// ExportTemplate returns a template with all its versions, localizations and stylesheets.
+func (a *Client) ExportTemplate(ctx context.Context, id uint) (*TemplateExport, error) {
+	return a.withContext(ctx).exportTemplate(id)
+}
+
+func (a *Client) listTemplates() ([]Template, error) {
 	return listAll[Template](a, "/templates")
 }
 
-func (a *API) ListStyleSheets() ([]StyleSheet, error) {
+func (a *Client) listStyleSheets() ([]StyleSheet, error) {
 	return listAll[StyleSheet](a, "/stylesheets")
 }
 
-func listAll[T any](a *API, path string) ([]T, error) {
+func listAll[T any](a *Client, path string) ([]T, error) {
 	var all []T
 	for p := 0; ; p++ {
 		var out page[T]
@@ -155,7 +202,7 @@ func listAll[T any](a *API, path string) ([]T, error) {
 	}
 }
 
-func (a *API) ExportTemplate(id uint) (*TemplateExport, error) {
+func (a *Client) exportTemplate(id uint) (*TemplateExport, error) {
 	var out envelope[TemplateExport]
 	if err := a.c.Get(fmt.Sprintf("/templates/%d/export", id)).WithContext(a.ctx).Decode(&out); err != nil {
 		return nil, apiError(err)
@@ -163,7 +210,7 @@ func (a *API) ExportTemplate(id uint) (*TemplateExport, error) {
 	return &out.Data, nil
 }
 
-func (a *API) ImportTemplate(e *TemplateExport) (*Template, error) {
+func (a *Client) importTemplate(e *TemplateExport) (*Template, error) {
 	var out envelope[Template]
 	if err := a.c.Post("/templates/import").WithContext(a.ctx).JSONBody(e).Decode(&out); err != nil {
 		return nil, apiError(err)
@@ -178,11 +225,11 @@ type templateUpdate struct {
 	SampleData      *string `json:"sample_data,omitempty"`
 }
 
-func (a *API) UpdateTemplate(id uint, u templateUpdate) error {
+func (a *Client) updateTemplate(id uint, u templateUpdate) error {
 	return a.send(a.c.Put(fmt.Sprintf("/templates/%d", id)).JSONBody(u))
 }
 
-func (a *API) CreateVersion(templateID uint, styleSheetID *uint, sampleData string) (*Version, error) {
+func (a *Client) createVersion(templateID uint, styleSheetID *uint, sampleData string) (*Version, error) {
 	body := map[string]any{"stylesheet_id": styleSheetID, "sample_data": sampleData}
 	var out envelope[Version]
 	if err := a.c.Post(fmt.Sprintf("/templates/%d/versions", templateID)).WithContext(a.ctx).JSONBody(body).Decode(&out); err != nil {
@@ -191,7 +238,7 @@ func (a *API) CreateVersion(templateID uint, styleSheetID *uint, sampleData stri
 	return &out.Data, nil
 }
 
-func (a *API) ListVersions(templateID uint) ([]Version, error) {
+func (a *Client) listVersions(templateID uint) ([]Version, error) {
 	var out envelope[[]Version]
 	if err := a.c.Get(fmt.Sprintf("/templates/%d/versions", templateID)).WithContext(a.ctx).Decode(&out); err != nil {
 		return nil, apiError(err)
@@ -199,19 +246,19 @@ func (a *API) ListVersions(templateID uint) ([]Version, error) {
 	return out.Data, nil
 }
 
-func (a *API) DeleteVersion(templateID, versionID uint) error {
+func (a *Client) deleteVersion(templateID, versionID uint) error {
 	return a.send(a.c.Delete(fmt.Sprintf("/templates/%d/versions/%d", templateID, versionID)))
 }
 
-func (a *API) CreateLocalization(templateID, versionID uint, l ExportLocalization) error {
+func (a *Client) createLocalization(templateID, versionID uint, l ExportLocalization) error {
 	return a.send(a.c.Post(fmt.Sprintf("/templates/%d/versions/%d/localizations", templateID, versionID)).JSONBody(l))
 }
 
-func (a *API) ActivateVersion(templateID, versionID uint) error {
+func (a *Client) activateVersion(templateID, versionID uint) error {
 	return a.send(a.c.Post(fmt.Sprintf("/templates/%d/activate/%d", templateID, versionID)))
 }
 
-func (a *API) CreateStyleSheet(name, css string) (*StyleSheet, error) {
+func (a *Client) createStyleSheet(name, css string) (*StyleSheet, error) {
 	var out envelope[StyleSheet]
 	body := map[string]string{"name": name, "css": css}
 	if err := a.c.Post("/stylesheets").WithContext(a.ctx).JSONBody(body).Decode(&out); err != nil {
@@ -220,12 +267,12 @@ func (a *API) CreateStyleSheet(name, css string) (*StyleSheet, error) {
 	return &out.Data, nil
 }
 
-func (a *API) UpdateStyleSheet(s StyleSheet, css string) error {
+func (a *Client) updateStyleSheet(s StyleSheet, css string) error {
 	body := map[string]string{"name": s.Name, "display_name": s.DisplayName, "css": css}
 	return a.send(a.c.Put(fmt.Sprintf("/stylesheets/%d", s.ID)).JSONBody(body))
 }
 
-func (a *API) send(rb *client.RequestBuilder) error {
+func (a *Client) send(rb *client.RequestBuilder) error {
 	resp, err := rb.WithContext(a.ctx).Send()
 	if err != nil {
 		return err

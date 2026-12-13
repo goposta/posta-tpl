@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
 	"bytes"
@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -77,9 +79,19 @@ func (p *Project) Template(name string) *LocalTemplate {
 	return nil
 }
 
-// loadProject reads every template folder and stylesheet and collects all problems at once.
-func loadProject(dir string) (*Project, error) {
-	entries, err := os.ReadDir(dir)
+// LoadProject reads and validates a template folder offline, reporting every problem at once.
+func LoadProject(dir string) (*Project, error) {
+	return loadProject(os.DirFS(dir), dir)
+}
+
+// LoadProjectFS is LoadProject for a file system whose root is the template folder, such as an embed.FS narrowed with fs.Sub.
+func LoadProjectFS(fsys fs.FS) (*Project, error) {
+	return loadProject(fsys, ".")
+}
+
+// loadProject reads fsys; dir only labels the project and its templates.
+func loadProject(fsys fs.FS, dir string) (*Project, error) {
+	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, err
 	}
@@ -91,16 +103,17 @@ func loadProject(dir string) (*Project, error) {
 			continue
 		}
 		if name == styleSheetsDir {
-			errs = append(errs, loadStyleSheets(filepath.Join(dir, name), p.StyleSheets)...)
+			errs = append(errs, loadStyleSheets(fsys, name, p.StyleSheets)...)
 			continue
 		}
 		if reservedDirs[name] {
 			errs = append(errs, fmt.Errorf("%s/: reserved folder name, not supported yet", name))
 			continue
 		}
-		t, terrs := loadTemplate(filepath.Join(dir, name))
+		t, terrs := loadTemplate(fsys, name)
 		errs = append(errs, terrs...)
 		if t != nil {
+			t.Dir = filepath.Join(dir, name)
 			p.Templates = append(p.Templates, t)
 		}
 	}
@@ -112,8 +125,8 @@ func loadProject(dir string) (*Project, error) {
 	return p, errors.Join(errs...)
 }
 
-func loadStyleSheets(dir string, into map[string]string) []error {
-	entries, err := os.ReadDir(dir)
+func loadStyleSheets(fsys fs.FS, dir string, into map[string]string) []error {
+	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
 		return []error{err}
 	}
@@ -127,7 +140,7 @@ func loadStyleSheets(dir string, into map[string]string) []error {
 			errs = append(errs, fmt.Errorf("%s/%s: expected <name>.css with a lowercase, hyphenated name", styleSheetsDir, e.Name()))
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		b, err := fs.ReadFile(fsys, path.Join(dir, e.Name()))
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -137,13 +150,13 @@ func loadStyleSheets(dir string, into map[string]string) []error {
 	return errs
 }
 
-func loadTemplate(dir string) (*LocalTemplate, []error) {
-	name := filepath.Base(dir)
+func loadTemplate(fsys fs.FS, dir string) (*LocalTemplate, []error) {
+	name := path.Base(dir)
 	if !identifierPattern.MatchString(name) || len(name) > 63 {
 		return nil, []error{fmt.Errorf("%s/: folder name must be the template name: lowercase letters, digits and hyphens, like \"welcome-email\"", name)}
 	}
 	t := &LocalTemplate{Name: name, Dir: dir, Localizations: map[string]*Localization{}}
-	entries, err := os.ReadDir(dir)
+	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
 		return nil, []error{err}
 	}
@@ -157,7 +170,7 @@ func loadTemplate(dir string) (*LocalTemplate, []error) {
 		if e.IsDir() || strings.HasPrefix(file, ".") || strings.EqualFold(file, "README.md") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, file))
+		b, err := fs.ReadFile(fsys, path.Join(dir, file))
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -175,7 +188,7 @@ func loadTemplate(dir string) (*LocalTemplate, []error) {
 			}
 			t.SampleData = string(b)
 		case strings.HasSuffix(file, ".html") || strings.HasSuffix(file, ".txt"):
-			ext := filepath.Ext(file)
+			ext := path.Ext(file)
 			lang := strings.TrimSuffix(file, ext)
 			if !languagePattern.MatchString(lang) {
 				fail(file, "expected <language>%s, like en%s or pt-BR%s", ext, ext, ext)

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,7 +32,7 @@ type TemplateChange struct {
 	Local      *LocalTemplate
 	Server     *Template
 	Action     Action
-	Meta       *templateUpdate
+	meta       *templateUpdate
 	MetaNotes  []string
 	NewVersion bool
 	// ActivateDraft is the number of an existing draft version that already matches the folder.
@@ -72,13 +73,18 @@ func (p *Plan) Blocked() int {
 	return n
 }
 
-type planOptions struct {
+type PlanOptions struct {
+	// Names limits the plan to these templates and the stylesheets they use; empty means all.
 	Names []string
+	// Force plans updates to templates last edited with the visual builder instead of blocking them.
 	Force bool
+	// Draft plans for PushOptions.Draft, where a matching draft needs no change.
 	Draft bool
 }
 
-func buildPlan(api *API, proj *Project, opts planOptions) (*Plan, error) {
+// Plan compares the project with the workspace; it changes nothing.
+func (c *Client) Plan(ctx context.Context, proj *Project, opts PlanOptions) (*Plan, error) {
+	api := c.withContext(ctx)
 	templates := proj.Templates
 	if len(opts.Names) > 0 {
 		templates = nil
@@ -91,7 +97,7 @@ func buildPlan(api *API, proj *Project, opts planOptions) (*Plan, error) {
 		}
 	}
 
-	sheets, err := api.ListStyleSheets()
+	sheets, err := api.listStyleSheets()
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +133,7 @@ func buildPlan(api *API, proj *Project, opts planOptions) (*Plan, error) {
 		plan.StyleSheets = append(plan.StyleSheets, ch)
 	}
 
-	remote, err := api.ListTemplates()
+	remote, err := api.listTemplates()
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +147,11 @@ func buildPlan(api *API, proj *Project, opts planOptions) (*Plan, error) {
 			plan.Templates = append(plan.Templates, TemplateChange{Local: t, Action: ActCreate, Notes: []string{strings.Join(t.Languages(), ", ")}})
 			continue
 		}
-		exp, err := api.ExportTemplate(srv.ID)
+		if sameAsActive(t, srv) {
+			plan.Templates = append(plan.Templates, TemplateChange{Local: t, Server: &srv, Action: ActUnchanged})
+			continue
+		}
+		exp, err := api.exportTemplate(srv.ID)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", t.Name, err)
 		}
@@ -150,7 +160,7 @@ func buildPlan(api *API, proj *Project, opts planOptions) (*Plan, error) {
 		if ch.Action == ActBlocked && opts.Force {
 			ch.Action = ActUpdate
 		}
-		if opts.Draft && ch.ActivateDraft > 0 && ch.Meta == nil {
+		if opts.Draft && ch.ActivateDraft > 0 && ch.meta == nil {
 			ch.Action = ActUnchanged
 		}
 		plan.Templates = append(plan.Templates, ch)
@@ -164,6 +174,21 @@ func buildPlan(api *API, proj *Project, opts planOptions) (*Plan, error) {
 		sort.Strings(plan.ServerOnly)
 	}
 	return plan, nil
+}
+
+// sameAsActive decides from the list alone that a template is unchanged; false means "export and diff".
+func sameAsActive(t *LocalTemplate, srv Template) bool {
+	if !strings.HasPrefix(srv.ActiveContentHash, contentHashPrefix) || srv.ActiveContentHash != t.ContentHash() {
+		return false
+	}
+	if srv.DisplayName != firstNonEmpty(t.Meta.DisplayName, t.Name) || normText(srv.Description) != normText(t.Meta.Description) {
+		return false
+	}
+	if d := t.Meta.DefaultLanguage; d != "" && d != srv.DefaultLanguage {
+		return false
+	}
+	// Template-level only: when both are empty, pushing {} again would change nothing.
+	return sameJSON(srv.SampleData, t.SampleData)
 }
 
 // diffTemplate compares a folder with the template's active version on the server.
@@ -191,7 +216,7 @@ func diffTemplate(t *LocalTemplate, e *TemplateExport) TemplateChange {
 		ch.MetaNotes = append(ch.MetaNotes, "sample data")
 	}
 	if len(ch.MetaNotes) > 0 {
-		ch.Meta = &u
+		ch.meta = &u
 		ch.Action = ActUpdate
 	}
 
@@ -280,7 +305,8 @@ func versionNotes(t *LocalTemplate, v *ExportVersion) ([]string, bool) {
 	return notes, builder
 }
 
-func printPlan(w io.Writer, p *Plan) {
+// Print writes the plan in the format of the plan command.
+func (p *Plan) Print(w io.Writer) {
 	if len(p.StyleSheets) > 0 {
 		fmt.Fprintln(w, "Stylesheets")
 		for _, s := range p.StyleSheets {

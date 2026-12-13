@@ -7,7 +7,7 @@ before:
 
 builds:
   - id: posta-tpl
-    main: .
+    main: ./cmd/posta-tpl
     binary: posta-tpl
     env:
       - CGO_ENABLED=0
