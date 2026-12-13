@@ -1,0 +1,10 @@
+{
+  "name": "Ada",
+  "order": "A-1042",
+  "carrier": "DHL",
+  "tracking_url": "https://track.example.com/A-1042",
+  "items": [
+    { "name": "Mechanical keyboard", "qty": 1 },
+    { "name": "USB-C cable", "qty": 2 }
+  ]
+}

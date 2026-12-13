@@ -1,0 +1,10 @@
+default_profile: local
+profiles:
+  local:
+    url: http://localhost:9000
+    api_key_env: POSTA_API_KEY
+  production:
+    url: https://posta.example.com
+    # Only needed when the API key is not bound to a single workspace.
+    workspace: "1"
+    api_key_env: POSTA_PROD_API_KEY

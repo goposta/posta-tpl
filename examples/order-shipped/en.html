@@ -1,0 +1,13 @@
+---
+subject: "Order {{order}} is on its way"
+---
+<div class="container">
+  <h1>Your order has shipped</h1>
+  <p>Hi {{name}}, order <strong>{{order}}</strong> left our warehouse with {{carrier}}.</p>
+  <table class="items">
+    {{range items}}
+    <tr><td>{{.name}}</td><td style="text-align:right;">× {{.qty}}</td></tr>
+    {{end}}
+  </table>
+  <p><a class="btn" href="{{tracking_url}}">Track the parcel</a></p>
+</div>

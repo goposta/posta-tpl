@@ -1,0 +1,6 @@
+Welcome, {{name}}
+
+Your {{company}} account is ready. Everything starts from your dashboard:
+{{dashboard_url}}
+
+You received this email because you created an account at {{company}}.

@@ -1,0 +1,9 @@
+---
+subject: Ihr Passwort wurde geändert
+---
+Hallo {{name}},
+
+das Passwort Ihres Kontos wurde am {{changed_at}} geändert.
+
+Wenn Sie das waren, müssen Sie nichts tun. Wenn nicht, antworten Sie bitte
+sofort auf diese E-Mail oder schreiben Sie an {{support_email}}.

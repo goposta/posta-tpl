@@ -1,0 +1,4 @@
+display_name: Account welcome
+description: Sent right after sign-up
+default_language: en
+stylesheet: brand

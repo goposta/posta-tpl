@@ -1,0 +1,6 @@
+Bienvenue, {{name}}
+
+Votre compte {{company}} est prêt. Tout commence depuis votre tableau de bord :
+{{dashboard_url}}
+
+Vous recevez cet email parce que vous avez créé un compte chez {{company}}.

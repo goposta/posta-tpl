@@ -1,0 +1,9 @@
+Hi {{name}},
+
+Order {{order}} left our warehouse with {{carrier}}.
+
+{{range items}}
+- {{.name}} x {{.qty}}
+{{end}}
+
+Track the parcel: {{tracking_url}}

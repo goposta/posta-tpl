@@ -1,0 +1,4 @@
+display_name: Order shipped
+description: Sent when an order leaves the warehouse, with its items
+default_language: en
+stylesheet: brand
