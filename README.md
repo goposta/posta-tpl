@@ -1,18 +1,18 @@
-# posta-tpl
+# postatpl
 
 Keep your Posta email templates in a folder, in git, and sync them with a Posta workspace.
 
 ## Install
 
 Download the archive for your platform from the
-[releases page](https://github.com/goposta/posta-tpl/releases), unpack it and put `posta-tpl`
+[releases page](https://github.com/goposta/postatpl/releases), unpack it and put `postatpl`
 on your `PATH`. Builds are available for Linux, macOS and Windows on amd64 and arm64, and
 `checksums.txt` lists the SHA-256 of each archive.
 
 Or build from source with Go:
 
 ```sh
-go install github.com/goposta/posta-tpl/cmd/posta-tpl@latest
+go install github.com/goposta/postatpl/cmd/postatpl@latest
 ```
 
 Or run the Docker image, mounting the template folder at `/templates`:
@@ -20,7 +20,7 @@ Or run the Docker image, mounting the template folder at `/templates`:
 ```sh
 docker run --rm -v "$PWD/templates:/templates" \
   -e POSTA_URL=https://posta.example.com -e POSTA_API_KEY \
-  goposta/posta-tpl push
+  goposta/postatpl push
 ```
 
 Without a command it runs `plan`. The image runs as a non-root user, so add
@@ -31,12 +31,12 @@ is also tagged with its version, like `:0.2.0`.
 ## Quick start
 
 ```sh
-posta-tpl init --url https://posta.example.com   # writes posta.yaml
+postatpl init --url https://posta.example.com   # writes posta.yaml
 export POSTA_API_KEY=...                          # a workspace API key with write scope
-posta-tpl pull                                    # fetch the workspace's templates
+postatpl pull                                    # fetch the workspace's templates
 # edit files, then:
-posta-tpl plan                                    # what would change
-posta-tpl push                                    # apply it
+postatpl plan                                    # what would change
+postatpl push                                    # apply it
 ```
 
 [examples/](examples/) is a complete folder with three templates and a shared stylesheet,
@@ -137,14 +137,14 @@ and `POSTA_API_KEY` (or the variable named by `api_key_env`).
 ## CI
 
 ```yaml
-- run: posta-tpl plan -C templates --exit-code   # on pull requests: fails when templates are out of sync
-- run: posta-tpl push -C templates -p prod       # on main
+- run: postatpl plan -C templates --exit-code   # on pull requests: fails when templates are out of sync
+- run: postatpl push -C templates -p prod       # on main
 ```
 
 Or, without installing anything on the runner:
 
 ```yaml
-- run: docker run --rm -v "$PWD/templates:/templates" -e POSTA_URL -e POSTA_API_KEY goposta/posta-tpl:latest push
+- run: docker run --rm -v "$PWD/templates:/templates" -e POSTA_URL -e POSTA_API_KEY goposta/postatpl:latest push
 ```
 
 ## Use it from Go
@@ -153,11 +153,11 @@ The CLI is a thin layer over the `postatpl` package, so a Go program can sync te
 for example at deploy time or from its own admin tooling:
 
 ```sh
-go get github.com/goposta/posta-tpl
+go get github.com/goposta/postatpl
 ```
 
 ```go
-import postatpl "github.com/goposta/posta-tpl"
+import "github.com/goposta/postatpl"
 
 proj, err := postatpl.LoadProject("templates") // reads and validates the folder offline
 if err != nil {
@@ -198,7 +198,7 @@ another's, `Sync` plans again and retries, so each change creates one version, n
 
 - `PlanOptions` takes `Names` (limit to some templates), `Force` and `Draft`, like the CLI flags.
 - `PushOptions.Output` and `PullOptions.Output` take an `io.Writer` for the CLI's progress lines;
-  they are discarded when nil. `plan.Print(w)` writes the plan as `posta-tpl plan` does.
+  they are discarded when nil. `plan.Print(w)` writes the plan as `postatpl plan` does.
 - `client.Pull(ctx, dir, postatpl.PullOptions{})` writes the workspace's templates into a folder.
 - To reuse `posta.yaml` and its environment overrides, call
   `cfg, _ := postatpl.LoadConfig(dir)`, then `profile, _ := cfg.Profile("")` for the default profile.

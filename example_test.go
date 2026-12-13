@@ -10,7 +10,7 @@ import (
 	"log"
 	"os"
 
-	postatpl "github.com/goposta/posta-tpl"
+	"github.com/goposta/postatpl"
 )
 
 func Example() {

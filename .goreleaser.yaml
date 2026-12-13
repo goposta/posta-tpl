@@ -6,9 +6,9 @@ before:
     - go test ./...
 
 builds:
-  - id: posta-tpl
-    main: ./cmd/posta-tpl
-    binary: posta-tpl
+  - id: postatpl
+    main: ./cmd/postatpl
+    binary: postatpl
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]
@@ -18,8 +18,8 @@ builds:
       - -X main.version={{ .Version }}
 
 archives:
-  - id: posta-tpl
-    name_template: "posta-tpl_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - id: postatpl
+    name_template: "postatpl_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - README.md
@@ -46,4 +46,4 @@ changelog:
 release:
   github:
     owner: goposta
-    name: posta-tpl
+    name: postatpl
