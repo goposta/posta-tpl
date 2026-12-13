@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 )
 
-type pushOptions struct {
+type PushOptions struct {
+	// Draft creates new versions without activating them.
 	Draft bool
+	// Output receives one line per change; nil discards them.
+	Output io.Writer
 }
 
-// applyPlan pushes stylesheets first so templates can reference them, then each template on its own.
-func applyPlan(w io.Writer, api *API, p *Plan, opts pushOptions) error {
+// Push applies a plan: stylesheets first so templates can reference them, then each template on its own.
+func (c *Client) Push(ctx context.Context, p *Plan, opts PushOptions) error {
+	api := c.withContext(ctx)
+	w := opts.Output
+	if w == nil {
+		w = io.Discard
+	}
 	sheetIDs := map[string]uint{}
 	for name, s := range p.serverSheets {
 		sheetIDs[name] = s.ID
@@ -21,14 +30,14 @@ func applyPlan(w io.Writer, api *API, p *Plan, opts pushOptions) error {
 	for _, s := range p.StyleSheets {
 		switch s.Action {
 		case ActCreate:
-			created, err := api.CreateStyleSheet(s.Name, s.CSS)
+			created, err := api.createStyleSheet(s.Name, s.CSS)
 			if err != nil {
 				return fmt.Errorf("stylesheet %s: %w", s.Name, err)
 			}
 			sheetIDs[s.Name] = created.ID
 			fmt.Fprintf(w, "+ stylesheet %s\n", s.Name)
 		case ActUpdate:
-			if err := api.UpdateStyleSheet(*s.Server, s.CSS); err != nil {
+			if err := api.updateStyleSheet(*s.Server, s.CSS); err != nil {
 				return fmt.Errorf("stylesheet %s: %w", s.Name, err)
 			}
 			fmt.Fprintf(w, "~ stylesheet %s\n", s.Name)
@@ -42,7 +51,7 @@ func applyPlan(w io.Writer, api *API, p *Plan, opts pushOptions) error {
 		case ActCreate:
 			err = createTemplate(api, t.Local, opts)
 		case ActUpdate:
-			err = updateTemplate(api, t, sheetIDs, opts)
+			err = applyTemplateUpdate(api, t, sheetIDs, opts)
 		default:
 			continue
 		}
@@ -57,14 +66,14 @@ func applyPlan(w io.Writer, api *API, p *Plan, opts pushOptions) error {
 }
 
 // createTemplate uses the import endpoint, which creates template, version and localizations in one transaction.
-func createTemplate(api *API, t *LocalTemplate, opts pushOptions) error {
+func createTemplate(api *Client, t *LocalTemplate, opts PushOptions) error {
 	sample := firstNonEmpty(t.SampleData, "{}")
 	v := ExportVersion{SampleData: sample, IsActive: !opts.Draft}
 	if t.Meta.Stylesheet != "" {
 		v.StyleSheet = &ExportStyleSheet{Name: t.Meta.Stylesheet}
 	}
 	v.Localizations = exportLocalizations(t)
-	_, err := api.ImportTemplate(&TemplateExport{
+	_, err := api.importTemplate(&TemplateExport{
 		Name:            t.Name,
 		DisplayName:     firstNonEmpty(t.Meta.DisplayName, t.Name),
 		Description:     t.Meta.Description,
@@ -75,10 +84,10 @@ func createTemplate(api *API, t *LocalTemplate, opts pushOptions) error {
 	return err
 }
 
-func updateTemplate(api *API, ch TemplateChange, sheetIDs map[string]uint, opts pushOptions) error {
+func applyTemplateUpdate(api *Client, ch TemplateChange, sheetIDs map[string]uint, opts PushOptions) error {
 	t, id := ch.Local, ch.Server.ID
-	if ch.Meta != nil {
-		if err := api.UpdateTemplate(id, *ch.Meta); err != nil {
+	if ch.meta != nil {
+		if err := api.updateTemplate(id, *ch.meta); err != nil {
 			return err
 		}
 	}
@@ -96,13 +105,13 @@ func updateTemplate(api *API, ch TemplateChange, sheetIDs map[string]uint, opts 
 		}
 		sheetID = &sid
 	}
-	v, err := api.CreateVersion(id, sheetID, firstNonEmpty(t.SampleData, "{}"))
+	v, err := api.createVersion(id, sheetID, firstNonEmpty(t.SampleData, "{}"))
 	if err != nil {
 		return err
 	}
 	for _, l := range exportLocalizations(t) {
-		if err := api.CreateLocalization(id, v.ID, l); err != nil {
-			if derr := api.DeleteVersion(id, v.ID); derr != nil {
+		if err := api.createLocalization(id, v.ID, l); err != nil {
+			if derr := api.deleteVersion(id, v.ID); derr != nil {
 				return fmt.Errorf("%s: %w (and the half-built version %d could not be removed: %v)", l.Language, err, v.Version, derr)
 			}
 			return fmt.Errorf("%s: %w", l.Language, err)
@@ -111,7 +120,7 @@ func updateTemplate(api *API, ch TemplateChange, sheetIDs map[string]uint, opts 
 	if opts.Draft {
 		return nil
 	}
-	return api.ActivateVersion(id, v.ID)
+	return api.activateVersion(id, v.ID)
 }
 
 func exportLocalizations(t *LocalTemplate) []ExportLocalization {
@@ -128,14 +137,14 @@ func exportLocalizations(t *LocalTemplate) []ExportLocalization {
 	return out
 }
 
-func activateDraft(api *API, templateID uint, number int) error {
-	versions, err := api.ListVersions(templateID)
+func activateDraft(api *Client, templateID uint, number int) error {
+	versions, err := api.listVersions(templateID)
 	if err != nil {
 		return err
 	}
 	for _, v := range versions {
 		if v.Version == number {
-			return api.ActivateVersion(templateID, v.ID)
+			return api.activateVersion(templateID, v.ID)
 		}
 	}
 	return fmt.Errorf("draft v%d is gone from the server; run push again", number)

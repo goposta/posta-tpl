@@ -12,7 +12,7 @@ on your `PATH`. Builds are available for Linux, macOS and Windows on amd64 and a
 Or build from source with Go:
 
 ```sh
-go install github.com/goposta/posta-tpl@latest
+go install github.com/goposta/posta-tpl/cmd/posta-tpl@latest
 ```
 
 ## Quick start
@@ -85,6 +85,9 @@ are reserved folder names.
 - Templates that are only on the server are listed and left alone.
 - Templates last edited in the dashboard's visual builder are blocked: pushing HTML would detach
   them from the builder. `--force` pushes them anyway.
+- On a server that reports content hashes, a template whose folder matches its active version
+  is settled from the template list alone, without downloading it. An unchanged plan then costs
+  two requests however many templates there are. Older servers get the full comparison.
 
 ## Commands
 
@@ -121,6 +124,64 @@ and `POSTA_API_KEY` (or the variable named by `api_key_env`).
 - run: posta-tpl plan -C templates --exit-code   # on pull requests: fails when templates are out of sync
 - run: posta-tpl push -C templates -p prod       # on main
 ```
+
+## Use it from Go
+
+The CLI is a thin layer over the `postatpl` package, so a Go program can sync templates itself,
+for example at deploy time or from its own admin tooling:
+
+```sh
+go get github.com/goposta/posta-tpl
+```
+
+```go
+import postatpl "github.com/goposta/posta-tpl"
+
+proj, err := postatpl.LoadProject("templates") // reads and validates the folder offline
+if err != nil {
+	return err
+}
+client := postatpl.NewClient(postatpl.Profile{
+	URL:    "https://posta.example.com",
+	APIKey: os.Getenv("POSTA_API_KEY"),
+})
+plan, err := client.Plan(ctx, proj, postatpl.PlanOptions{})
+if err != nil {
+	return err
+}
+if plan.Changes() > 0 {
+	err = client.Push(ctx, plan, postatpl.PushOptions{})
+}
+```
+
+To sync on every start, `Sync` plans and pushes in one call, and writes nothing to `Output` when
+nothing changed. Templates can ship inside the binary with `LoadProjectFS`:
+
+```go
+//go:embed templates
+var templatesFS embed.FS
+
+sub, _ := fs.Sub(templatesFS, "templates")
+proj, err := postatpl.LoadProjectFS(sub)
+if err != nil {
+	return err
+}
+if _, err := client.Sync(ctx, proj, postatpl.SyncOptions{Output: os.Stderr}); err != nil {
+	return err // errors.Is(err, postatpl.ErrBlocked): the rest was still pushed
+}
+```
+
+- `PlanOptions` takes `Names` (limit to some templates), `Force` and `Draft`, like the CLI flags.
+- `PushOptions.Output` and `PullOptions.Output` take an `io.Writer` for the CLI's progress lines;
+  they are discarded when nil. `plan.Print(w)` writes the plan as `posta-tpl plan` does.
+- `client.Pull(ctx, dir, postatpl.PullOptions{})` writes the workspace's templates into a folder.
+- To reuse `posta.yaml` and its environment overrides, call
+  `cfg, _ := postatpl.LoadConfig(dir)`, then `profile, _ := cfg.Profile("")` for the default profile.
+- `NewClient` accepts `WithUserAgent`, `WithTimeout` and `WithHTTPClient`. A `Client` is safe
+  for concurrent use, and every call takes a `context.Context`.
+- `client.ListTemplates(ctx)` and `client.ExportTemplate(ctx, id)` read the workspace directly.
+- `tpl.ContentHash()` is the folder's hash in [Posta's format](https://docs.goposta.dev/docs/templates/content-hash),
+  comparable with `Template.ActiveContentHash`.
 
 ## License
 

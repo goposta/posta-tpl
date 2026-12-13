@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
 	"strings"
@@ -47,7 +47,7 @@ func TestDiffContentChanges(t *testing.T) {
 	l.Localizations["fr"] = &Localization{Language: "fr", Subject: "Salut"}
 	l.Meta.Stylesheet = ""
 	ch := diffTemplate(l, serverExport())
-	if ch.Action != ActUpdate || !ch.NewVersion || ch.Meta != nil {
+	if ch.Action != ActUpdate || !ch.NewVersion || ch.meta != nil {
 		t.Fatalf("got %+v", ch)
 	}
 	got := strings.Join(ch.Notes, ", ")
@@ -62,11 +62,11 @@ func TestDiffMetadataOnly(t *testing.T) {
 	l.Meta.Description = "First mail"
 	l.SampleData = `{"name":"Ada"}`
 	ch := diffTemplate(l, serverExport())
-	if ch.Action != ActUpdate || ch.NewVersion || ch.Meta == nil {
+	if ch.Action != ActUpdate || ch.NewVersion || ch.meta == nil {
 		t.Fatalf("got %+v", ch)
 	}
-	if ch.Meta.DisplayName != "Welcome" || *ch.Meta.Description != "First mail" || *ch.Meta.SampleData != `{"name":"Ada"}` {
-		t.Errorf("meta = %+v", ch.Meta)
+	if ch.meta.DisplayName != "Welcome" || *ch.meta.Description != "First mail" || *ch.meta.SampleData != `{"name":"Ada"}` {
+		t.Errorf("meta = %+v", ch.meta)
 	}
 }
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import "testing"
 
 // The release archives ship examples/, so a broken example must fail the release.
 func TestExamplesAreValid(t *testing.T) {
-	p, err := loadProject("examples")
+	p, err := LoadProject("examples")
 	if err != nil {
 		t.Fatal(err)
 	}

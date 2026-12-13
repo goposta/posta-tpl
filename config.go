@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
 	"errors"
@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const configFile = "posta.yaml"
+const ConfigFile = "posta.yaml"
 
 type Config struct {
 	DefaultProfile string                   `yaml:"default_profile"`
@@ -33,8 +33,9 @@ type Profile struct {
 	APIKey    string
 }
 
-func loadConfig(dir string) (*Config, error) {
-	b, err := os.ReadFile(filepath.Join(dir, configFile))
+// LoadConfig reads dir/posta.yaml; a missing file gives an empty Config, so the environment alone can configure a client.
+func LoadConfig(dir string) (*Config, error) {
+	b, err := os.ReadFile(filepath.Join(dir, ConfigFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return &Config{}, nil
 	}
@@ -43,13 +44,13 @@ func loadConfig(dir string) (*Config, error) {
 	}
 	var c Config
 	if err := yaml.Unmarshal(b, &c); err != nil {
-		return nil, fmt.Errorf("%s: %w", configFile, err)
+		return nil, fmt.Errorf("%s: %w", ConfigFile, err)
 	}
 	return &c, nil
 }
 
-// resolveProfile picks the profile, then lets POSTA_URL, POSTA_WORKSPACE_ID and the key variable override it.
-func resolveProfile(c *Config, name string) (Profile, error) {
+// Profile picks a profile (name, POSTA_PROFILE, the default, or the only one), then lets POSTA_URL, POSTA_WORKSPACE_ID and the key variable override it.
+func (c *Config) Profile(name string) (Profile, error) {
 	if name == "" {
 		name = os.Getenv("POSTA_PROFILE")
 	}
@@ -65,7 +66,7 @@ func resolveProfile(c *Config, name string) (Profile, error) {
 	if name != "" {
 		var ok bool
 		if pc, ok = c.Profiles[name]; !ok {
-			return Profile{}, fmt.Errorf("profile %q is not in %s (have: %s)", name, configFile, strings.Join(profileNames(c), ", "))
+			return Profile{}, fmt.Errorf("profile %q is not in %s (have: %s)", name, ConfigFile, strings.Join(profileNames(c), ", "))
 		}
 	}
 	p := Profile{Name: name, URL: pc.URL, Workspace: pc.Workspace}
@@ -82,7 +83,7 @@ func resolveProfile(c *Config, name string) (Profile, error) {
 	p.APIKey = os.Getenv(keyEnv)
 	p.URL = strings.TrimRight(p.URL, "/")
 	if p.URL == "" {
-		return p, fmt.Errorf("no server URL: set url in %s or POSTA_URL", configFile)
+		return p, fmt.Errorf("no server URL: set url in %s or POSTA_URL", ConfigFile)
 	}
 	if p.APIKey == "" {
 		return p, fmt.Errorf("no API key: set %s", keyEnv)

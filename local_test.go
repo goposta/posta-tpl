@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package main
+package postatpl
 
 import (
 	"os"
@@ -59,7 +59,7 @@ func TestLoadProject(t *testing.T) {
 		"password-reset/README.md":    "notes",
 		"password-reset/.DS_Store":    "",
 	})
-	p, err := loadProject(dir)
+	p, err := LoadProject(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestLoadProjectReportsAllProblems(t *testing.T) {
 		"partials/header.html":   "x",
 		"stylesheets/Brand.css":  "x",
 	})
-	_, err := loadProject(dir)
+	_, err := LoadProject(dir)
 	if err == nil {
 		t.Fatal("expected errors")
 	}
@@ -153,7 +153,7 @@ func TestWriteTemplateRoundTrip(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "fr.html")); !os.IsNotExist(err) {
 		t.Error("fr.html written for a text-only localization")
 	}
-	local, errs := loadTemplate(dir)
+	local, errs := loadTemplate(os.DirFS(filepath.Dir(dir)), filepath.Base(dir))
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
