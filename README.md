@@ -15,6 +15,19 @@ Or build from source with Go:
 go install github.com/goposta/posta-tpl/cmd/posta-tpl@latest
 ```
 
+Or run the Docker image, mounting the template folder at `/templates`:
+
+```sh
+docker run --rm -v "$PWD/templates:/templates" \
+  -e POSTA_URL=https://posta.example.com -e POSTA_API_KEY \
+  goposta/posta-tpl push
+```
+
+Without a command it runs `plan`. The image runs as a non-root user, so add
+`--user "$(id -u):$(id -g)"` for `pull` and `init`, which write into the folder.
+`:latest` is the newest stable release, `:rc` the newest release candidate, and each release
+is also tagged with its version, like `:0.2.0`.
+
 ## Quick start
 
 ```sh
@@ -126,6 +139,12 @@ and `POSTA_API_KEY` (or the variable named by `api_key_env`).
 ```yaml
 - run: posta-tpl plan -C templates --exit-code   # on pull requests: fails when templates are out of sync
 - run: posta-tpl push -C templates -p prod       # on main
+```
+
+Or, without installing anything on the runner:
+
+```yaml
+- run: docker run --rm -v "$PWD/templates:/templates" -e POSTA_URL -e POSTA_API_KEY goposta/posta-tpl:latest push
 ```
 
 ## Use it from Go
